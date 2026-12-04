@@ -11,6 +11,14 @@ DOMAIN = (-90, 30, 20, 90)   # no longer limits the tracks (tracks are full leng
 COLS = ["step", "lon", "lat", "vorticity", "mslp_lon", "mslp_lat", "mslp"]
 TIME_RANGE = None  # set to (start_time, end_time) if you want to filter tracks by time
 
+#Defining northern and southern box (west, east, south, north))
+
+north_bounds = [-11, 19, 50, 67]
+south_bounds = [-11, 21.5, 35.75, 45.5]
+#if needed
+north_area = 3283000 #km^2
+south_area = 3298000 #km^2
+
 
 # for processing raw tracks in TRACK object format 
 POSTPROCESS_CONFIG = dict(region=REGION,

@@ -1,4 +1,6 @@
 import os
+import re
+import dataclasses
 from termios import VREPRINT
 import numpy as np
 import xarray as xr
@@ -7,7 +9,7 @@ import pystormtracker as pst
 from pystormtracker.hodges.rsplice import filter_rsplice
 from pystormtracker.models.geo import DEG_TO_RAD, geod_dist
 from helpers import haversine_km, _in_box, _to_datetime, wrap_lon, summarise_tracks, tracks_to_points
-from configs import EARTH_RADIUS_KM, REGION, DOMAIN, TRACK_CONFIGS, track_variable, object_threshold
+from configs import north_bounds, south_bounds, EARTH_RADIUS_KM, REGION, DOMAIN, TRACK_CONFIGS, track_variable, object_threshold
 
 
 
@@ -220,6 +222,44 @@ def postprocess_tracks(tracks, region, domain, time_range=None,
     filtered = tracks.filter(summary["keep"].to_numpy())
 
     return filtered, summary, points
+
+def in_boxes(filtered, northern_box, southern_box):
+    """Add in_NE, in_SE (1/0 per point) and in_box (0=None, 1=NE, 2=SE, 3=Both, same for the whole track)."""
+    points = tracks_to_points(filtered)
+    points["in_NE"] = _in_box(points["lat"], points["lon"], northern_box)
+    points["in_SE"] = _in_box(points["lat"], points["lon"], southern_box)
+
+    n_NE = points.groupby("track_id")["in_NE"].transform("sum")
+    n_SE = points.groupby("track_id")["in_SE"].transform("sum")
+    in_box = np.select([n_NE > n_SE, n_SE > n_NE, n_NE > 0], [1, 2, 3], default=0)
+
+    variables = {**filtered.variables,
+                 "in_NE": points["in_NE"].to_numpy(float),
+                 "in_SE": points["in_SE"].to_numpy(float),
+                 "in_box": in_box.astype(float)}
+    units = {**filtered.units, "in_NE": "1", "in_SE": "1", "in_box": "1"}
+    return filtered.with_variables(variables, metadata=dataclasses.replace(filtered.metadata, units=units))
+    #points = tracks_to_points(filtered)
+    #points["in_NE"] = _in_box(points["lat"], points["lon"], northern_box)
+    #points["in_SE"] = _in_box(points["lat"], points["lon"], southern_box)
+
+    #summary = points.groupby("track_id").agg(n_in_NE=("in_NE", "sum"), n_in_SE=("in_SE", "sum")).reset_index()
+
+    #filtered["n_in_NE"] = summary["n_in_NE"].to_numpy()
+    #filtered["n_in_SE"] = summary["n_in_SE"].to_numpy()
+
+    #if filtered['n_in_NE'] > filtered['n_in_SE']:
+    #    filtered["in_box"] = "NE"
+    #elif filtered['n_in_NE'] < filtered['n_in_SE']:
+    #    filtered["in_box"] = "SE"
+    #elif filtered['n_in_NE'] == filtered['n_in_SE'] and filtered['n_in_NE'] > 0:
+    #    filtered["in_box"] = "Both"
+    #else:
+    #    filtered["in_box"] = "None"
+
+    return filtered
+
+
 
 def filter_report(summary):
     """How many tracks fail each criterion (a track can fail several)."""
